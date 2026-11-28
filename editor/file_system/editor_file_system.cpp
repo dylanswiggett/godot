@@ -1906,7 +1906,8 @@ bool EditorFileSystem::_find_file(const String &p_file, EditorFileSystemDirector
 	const String file_lower = file.to_lower();
 	path.resize(path.size() - 1);
 
-	Ref<DirAccess> dir = DirAccess::create(DirAccess::ACCESS_FILESYSTEM);
+	// Resource access: the directories checked below are res:// paths.
+	Ref<DirAccess> dir = DirAccess::create(DirAccess::ACCESS_RESOURCES);
 	EditorFileSystemDirectory *fs = filesystem;
 
 	for (const String &path_bit : path) {
