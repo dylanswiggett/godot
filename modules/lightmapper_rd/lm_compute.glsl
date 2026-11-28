@@ -1342,9 +1342,26 @@ void main() {
 			vec4(0.0),
 			vec4(0.0));
 
+	// How many rays' first hit is a back face, kept in the first coefficient's (otherwise unused)
+	// alpha: mostly back faces means the probe is inside geometry, and the lightmapper discards it
+	// (rendering/lightmapping/probes/max_back_face_ratio). A ray reaching a portal first counts as
+	// open space.
+	float back_face_hits = 0.0;
 	uint noise = random_seed(ivec3(params.ray_from, probe_index, 49502741 /* some prime */));
 	for (uint i = params.ray_from; i < params.ray_to; i++) {
 		vec3 ray_dir = generate_sphere_uniform_direction(noise);
+		{
+			vec3 ray_to = position + ray_dir * length(bake_params.world_size);
+			float portal_t;
+			if (find_portal_crossing(position, ray_to, portal_t) >= 0) {
+				ray_to = mix(position, ray_to, portal_t);
+			}
+			float hit_distance;
+			vec3 hit_normal;
+			if (trace_ray_closest_hit_distance(position + ray_dir * bake_params.bias, ray_to, hit_distance, hit_normal) == RAY_BACK) {
+				back_face_hits += 1.0;
+			}
+		}
 		vec3 light = trace_indirect_light(position, ray_dir, noise, 0.0);
 
 		float c[9] = float[](
@@ -1370,10 +1387,13 @@ void main() {
 		}
 	}
 
+	probe_sh_accum[0].a += back_face_hits;
+
 	if (params.ray_to == params.ray_count) {
 		for (uint j = 0; j < 9; j++) { //accum from existing
-			probe_sh_accum[j] *= 4.0 / float(params.ray_count);
+			probe_sh_accum[j].rgb *= 4.0 / float(params.ray_count);
 		}
+		probe_sh_accum[0].a /= float(params.ray_count); // The ratio of back face hits.
 
 		if (bake_params.probe_direct_light != 0) {
 			// Direct light from each light that's baked (static lights, and any light through

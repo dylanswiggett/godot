@@ -70,6 +70,9 @@ void initialize_lightmapper_rd_module(ModuleInitializationLevel p_level) {
 	// otherwise probes only hold indirect light, and static lights light dynamic objects in real
 	// time.
 	GLOBAL_DEF("rendering/lightmapping/probes/include_direct_light", false);
+	// Probes with more than this ratio of their rays first hitting back faces are inside geometry
+	// and discarded; 1 keeps them all.
+	GLOBAL_DEF(PropertyInfo(Variant::FLOAT, "rendering/lightmapping/probes/max_back_face_ratio", PROPERTY_HINT_RANGE, "0,1,0.01"), 1.0);
 #ifndef _3D_DISABLED
 	GDREGISTER_CLASS(LightmapperRD);
 	Lightmapper::create_gpu = create_lightmapper_rd;

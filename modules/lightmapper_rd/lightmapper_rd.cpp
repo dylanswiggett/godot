@@ -3363,6 +3363,7 @@ LightmapperRD::BakeError LightmapperRD::bake(BakeQuality p_quality, bool p_use_d
 		Vector<uint8_t> probe_data = rd->buffer_get_data(light_probe_buffer);
 		memcpy(probe_values.ptrw(), probe_data.ptr(), probe_data.size());
 		rd->free_rid(light_probe_buffer);
+		_discard_probes_inside_geometry();
 
 #ifdef DEBUG_TEXTURES
 		{
@@ -3426,6 +3427,39 @@ Rect2 LightmapperRD::get_bake_mesh_uv_scale(int p_index) const {
 int LightmapperRD::get_bake_mesh_texture_slice(int p_index) const {
 	ERR_FAIL_INDEX_V(p_index, mesh_instances.size(), Variant());
 	return mesh_instances[p_index].slice;
+}
+
+void LightmapperRD::_discard_probes_inside_geometry() {
+	// The probe pass leaves the ratio of rays whose first hit was a back face in the first SH
+	// coefficient's alpha. A probe inside geometry sees mostly back faces, and its light is black;
+	// anything interpolating from it would be darkened, so it's dropped before the probes are
+	// tetrahedralized.
+	const float max_ratio = GLOBAL_GET("rendering/lightmapping/probes/max_back_face_ratio");
+	const int count = probe_positions.size();
+	Vector<Probe> kept_positions;
+	Vector<Color> kept_values;
+	for (int i = 0; i < count; i++) {
+		float ratio = probe_values[i * 9].a;
+		probe_values.write[i * 9].a = 0.0; // As before this was stored there.
+		if (max_ratio < 1.0 && ratio > max_ratio) {
+			continue;
+		}
+		kept_positions.push_back(probe_positions[i]);
+		for (int j = 0; j < 9; j++) {
+			kept_values.push_back(probe_values[i * 9 + j]);
+		}
+	}
+	if (kept_positions.size() == count) {
+		return;
+	}
+	// Tetrahedralizing needs at least 4 points.
+	if (kept_positions.size() < 4) {
+		WARN_PRINT(vformat("Lightmap bake: %d of %d light probes are inside geometry; keeping them all, since too few would be left.", count - kept_positions.size(), count));
+		return;
+	}
+	print_line(vformat("Lightmap bake: discarded %d of %d light probes inside geometry.", count - kept_positions.size(), count));
+	probe_positions = kept_positions;
+	probe_values = kept_values;
 }
 
 int LightmapperRD::get_bake_probe_count() const {
