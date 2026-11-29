@@ -1465,6 +1465,13 @@ void main() {
 					continue;
 				}
 				trace_direct_light(position, light_dir, i, portal, true, light, light_dir, noise, 0.0, shadow);
+				if (int(i) == bake_params.shadowmask_light_idx && portal < 0) {
+					// The shadowmask light's visibility from the probe (0 to 1, soft like the
+					// lightmap's), kept in the second coefficient's (otherwise unused) alpha: Godot's
+					// renderer only uses the coefficients' RGB, so it's saved with the bake and can be
+					// read at runtime (e.g. how much sun reaches a character).
+					probe_sh_accum[1].a = shadow;
+				}
 				float c[9] = float[](
 						0.282095, //l0
 						0.488603 * light_dir.y, //l1n1
