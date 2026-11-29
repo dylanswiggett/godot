@@ -77,6 +77,10 @@ void initialize_lightmapper_rd_module(ModuleInitializationLevel p_level) {
 	// it first hit back faces, e.g. the part of a wall's face inside a ceiling slab that runs into
 	// it) are left out and filled from their neighbors; 1 keeps them all.
 	GLOBAL_DEF(PropertyInfo(Variant::FLOAT, "rendering/lightmapping/texels/max_back_face_ratio", PROPERTY_HINT_RANGE, "0,1,0.01"), 1.0);
+	// Whether a static directional light can be the shadowmask's light (when the LightmapGI's
+	// shadowmask mode isn't None, and there's no dynamic one). Godot's renderer doesn't use it then;
+	// shaders can read it as where the light reached.
+	GLOBAL_DEF("rendering/lightmapping/shadowmask/static_sun", false);
 #ifndef _3D_DISABLED
 	GDREGISTER_CLASS(LightmapperRD);
 	Lightmapper::create_gpu = create_lightmapper_rd;

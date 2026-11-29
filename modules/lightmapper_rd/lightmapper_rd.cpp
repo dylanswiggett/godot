@@ -1919,11 +1919,16 @@ LightmapperRD::BakeError LightmapperRD::bake(BakeQuality p_quality, bool p_use_d
 		return bake_error;
 	}
 
+	// A static directional light can have a shadowmask too (rendering/lightmapping/shadowmask/static_sun):
+	// Godot's renderer doesn't use it (it doesn't draw static lights on lightmapped geometry), but
+	// shaders can read it as where the light reached.
+	const bool shadowmask_static_sun = GLOBAL_GET("rendering/lightmapping/shadowmask/static_sun");
+
 	// Find any directional light suitable for shadowmasking.
 	if (p_bake_shadowmask) {
 		bool found = false;
 		for (int i = 0; i < lights.size(); i++) {
-			if (lights[i].type == LightType::LIGHT_TYPE_DIRECTIONAL && !lights[i].static_bake) {
+			if (lights[i].type == LightType::LIGHT_TYPE_DIRECTIONAL && (!lights[i].static_bake || shadowmask_static_sun)) {
 				found = true;
 				break;
 			}
@@ -1931,7 +1936,7 @@ LightmapperRD::BakeError LightmapperRD::bake(BakeQuality p_quality, bool p_use_d
 
 		if (!found) {
 			p_bake_shadowmask = false;
-			WARN_PRINT("Shadowmask disabled: no directional light with their bake mode set to dynamic exists.");
+			WARN_PRINT(shadowmask_static_sun ? "Shadowmask disabled: no directional light exists." : "Shadowmask disabled: no directional light with their bake mode set to dynamic exists.");
 		}
 	}
 
@@ -2205,7 +2210,7 @@ LightmapperRD::BakeError LightmapperRD::bake(BakeQuality p_quality, bool p_use_d
 		int shadowmask_lights_count = 0;
 
 		for (int i = 0; i < lights.size(); i++) {
-			if (lights[i].type == LightType::LIGHT_TYPE_DIRECTIONAL && !lights[i].static_bake) {
+			if (lights[i].type == LightType::LIGHT_TYPE_DIRECTIONAL && (!lights[i].static_bake || shadowmask_static_sun)) {
 				if (shadowmask_light_idx < 0) {
 					shadowmask_light_idx = i;
 				}
