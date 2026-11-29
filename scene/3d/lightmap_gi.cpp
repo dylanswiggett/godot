@@ -1069,7 +1069,14 @@ LightmapGI::BakeError LightmapGI::bake(Node *p_from_node, String p_image_data_pa
 	// Before anything is looked at, so handlers can prepare the scene (e.g. generate meshes, or
 	// set the light data the bake saves to).
 	emit_signal(SNAME("bake_started"));
+	BakeError err = _bake(p_from_node, p_image_data_path, p_bake_step, p_bake_userdata);
+	// However it ended. Handlers undoing what they did for the bake must wait for this, not use a
+	// deferred call: progress steps run the main loop, which runs deferred calls mid-bake.
+	emit_signal(SNAME("bake_finished"), err);
+	return err;
+}
 
+LightmapGI::BakeError LightmapGI::_bake(Node *p_from_node, String p_image_data_path, Lightmapper::BakeStepFunc p_bake_step, void *p_bake_userdata) {
 	if (p_image_data_path.is_empty()) {
 		if (get_light_data().is_null()) {
 			return BAKE_ERROR_NO_SAVE_PATH;
@@ -2170,6 +2177,7 @@ void LightmapGI::_bind_methods() {
 	ADD_PROPERTY(PropertyInfo(Variant::OBJECT, "light_data", PROPERTY_HINT_RESOURCE_TYPE, LightmapGIData::get_class_static()), "set_light_data", "get_light_data");
 
 	ADD_SIGNAL(MethodInfo("bake_started"));
+	ADD_SIGNAL(MethodInfo("bake_finished", PropertyInfo(Variant::INT, "error")));
 
 	BIND_ENUM_CONSTANT(BAKE_QUALITY_LOW);
 	BIND_ENUM_CONSTANT(BAKE_QUALITY_MEDIUM);

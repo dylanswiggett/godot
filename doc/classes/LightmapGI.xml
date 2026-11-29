@@ -97,6 +97,12 @@
 		</member>
 	</members>
 	<signals>
+		<signal name="bake_finished">
+			<param index="0" name="error" type="int" />
+			<description>
+				Emitted when a bake ends, however it ended, with its [enum BakeError]. Handlers that changed the scene for the bake (see [signal bake_started]) should undo it here: bake progress steps run the main loop, so a deferred call can run before the scene has been searched.
+			</description>
+		</signal>
 		<signal name="bake_started">
 			<description>
 				Emitted when a bake starts, before the scene is searched for meshes, lights and probes. Handlers can prepare the scene for baking, for example by generating meshes or by setting [member light_data] to the resource the bake should save to.
