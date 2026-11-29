@@ -1758,6 +1758,16 @@ void LightmapperRD::_apply_portal_fills(RenderingDevice *p_rd, RID p_tex, int p_
 					out[k] = Math::make_half_float(c.components[k]);
 				}
 			} else {
+				// The shadowmask (the only 8-bit texture filled): red is the light reaching a texel
+				// directly, green through portals. Where a surface continues through a portal, the
+				// same light is direct on one side and through the portal on the other, so a filled
+				// texel (behind an opening) gets the stronger of the two in both. Otherwise edge
+				// texels next to it blend in the other end's labels: the direct channel would fade
+				// at the edge on one side and the portal channel on the other.
+				const float reached = MAX(c.r, c.g);
+				c.r = reached;
+				c.g = reached;
+				c.b = reached;
 				uint8_t *out = data + i * 4;
 				for (int k = 0; k < 4; k++) {
 					out[k] = uint8_t(CLAMP(Math::round(c.components[k] * 255.0), 0, 255));
@@ -3362,7 +3372,9 @@ LightmapperRD::BakeError LightmapperRD::bake(BakeQuality p_quality, bool p_use_d
 		for (int i = 0; i < atlas_slices; i++) {
 			Vector<uint8_t> s = rd->texture_get_data(shadowmask_tex, i);
 			Ref<Image> img = Image::create_from_data(atlas_size.width, atlas_size.height, false, Image::FORMAT_RGBA8, s);
-			img->convert(Image::FORMAT_R8);
+			// Red: the shadowmask light's direct visibility (what Godot's renderer uses); green: its
+			// visibility through portals.
+			img->convert(Image::FORMAT_RGB8);
 			shadowmask_textures.push_back(img);
 		}
 	}

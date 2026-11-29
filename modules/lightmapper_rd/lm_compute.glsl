@@ -1122,6 +1122,8 @@ void main() {
 
 #ifdef USE_SHADOWMASK
 	float shadowmask_value = 0.0f;
+	// The shadowmask light through portals (the green channel; Godot's renderer only uses red).
+	float shadowmask_portal_value = 0.0f;
 #endif
 
 #ifdef USE_SH_LIGHTMAPS
@@ -1188,6 +1190,8 @@ void main() {
 #ifdef USE_SHADOWMASK
 		if (lights.data[i].type == LIGHT_TYPE_DIRECTIONAL && i == bake_params.shadowmask_light_idx && portal < 0) {
 			shadowmask_value = max(shadowmask_value, shadow);
+		} else if (lights.data[i].type == LIGHT_TYPE_DIRECTIONAL && i == bake_params.shadowmask_light_idx) {
+			shadowmask_portal_value = max(shadowmask_portal_value, shadow);
 		}
 #endif
 	}
@@ -1210,7 +1214,7 @@ void main() {
 #endif
 
 #ifdef USE_SHADOWMASK
-	imageStore(shadowmask, ivec3(atlas_pos, params.atlas_slice), vec4(shadowmask_value, shadowmask_value, shadowmask_value, 1.0));
+	imageStore(shadowmask, ivec3(atlas_pos, params.atlas_slice), vec4(shadowmask_value, shadowmask_portal_value, shadowmask_value, 1.0));
 #endif
 
 #endif // MODE_DIRECT_LIGHT
@@ -1359,6 +1363,7 @@ void main() {
 #ifdef MODE_LIGHT_PROBES
 
 	vec3 position = probe_positions.data[probe_index].xyz;
+	bool carried = false;
 
 	// A probe in the hidden space behind a portal entrance, inside its opening's footprint and
 	// seeing the opening, stands for the space beyond the portal: what travels through the opening
@@ -1376,6 +1381,7 @@ void main() {
 			continue; // Something between it and the opening.
 		}
 		position = (portal.transfer * vec4(position, 1.0)).xyz;
+		carried = true;
 		break;
 	}
 
@@ -1465,12 +1471,17 @@ void main() {
 					continue;
 				}
 				trace_direct_light(position, light_dir, i, portal, true, light, light_dir, noise, 0.0, shadow);
-				if (int(i) == bake_params.shadowmask_light_idx && portal < 0) {
+				if (int(i) == bake_params.shadowmask_light_idx) {
 					// The shadowmask light's visibility from the probe (0 to 1, soft like the
-					// lightmap's), kept in the second coefficient's (otherwise unused) alpha: Godot's
-					// renderer only uses the coefficients' RGB, so it's saved with the bake and can be
-					// read at runtime (e.g. how much sun reaches a character).
-					probe_sh_accum[1].a = shadow;
+					// lightmap's), kept in otherwise unused alphas: the second coefficient's directly,
+					// the third's through portals (the most through any one). Godot's renderer only
+					// uses the coefficients' RGB, so they're saved with the bake and can be read at
+					// runtime (e.g. how much sun reaches a character).
+					if (portal < 0) {
+						probe_sh_accum[1].a = shadow;
+					} else {
+						probe_sh_accum[2].a = max(probe_sh_accum[2].a, shadow);
+					}
 				}
 				float c[9] = float[](
 						0.282095, //l0
@@ -1486,6 +1497,15 @@ void main() {
 				for (uint j = 0; j < 9; j++) {
 					probe_sh_accum[j].rgb += light * bake_params.exposure_normalization * c[j];
 				}
+			}
+			if (carried) {
+				// Baked through a portal: what reaches it there through the portal (or directly)
+				// reaches the probe's own position the other way, so its two sun values are one
+				// light with different labels on each side of the opening. Both get the stronger, so
+				// probes on either side agree (like the shadowmask's portal fill).
+				float reached = max(probe_sh_accum[1].a, probe_sh_accum[2].a);
+				probe_sh_accum[1].a = reached;
+				probe_sh_accum[2].a = reached;
 			}
 		}
 	}
