@@ -73,6 +73,10 @@ void initialize_lightmapper_rd_module(ModuleInitializationLevel p_level) {
 	// Probes with more than this ratio of their rays first hitting back faces are inside geometry
 	// and discarded; 1 keeps them all.
 	GLOBAL_DEF(PropertyInfo(Variant::FLOAT, "rendering/lightmapping/probes/max_back_face_ratio", PROPERTY_HINT_RANGE, "0,1,0.01"), 1.0);
+	// Lightmap texels whose sample point is inside geometry (more than this ratio of the rays from
+	// it first hit back faces, e.g. the part of a wall's face inside a ceiling slab that runs into
+	// it) are left out and filled from their neighbors; 1 keeps them all.
+	GLOBAL_DEF(PropertyInfo(Variant::FLOAT, "rendering/lightmapping/texels/max_back_face_ratio", PROPERTY_HINT_RANGE, "0,1,0.01"), 1.0);
 #ifndef _3D_DISABLED
 	GDREGISTER_CLASS(LightmapperRD);
 	Lightmapper::create_gpu = create_lightmapper_rd;

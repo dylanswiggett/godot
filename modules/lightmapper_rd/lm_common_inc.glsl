@@ -22,7 +22,7 @@ layout(set = 0, binding = 0) uniform BakeParameters {
 
 	uint portal_count;
 	uint probe_direct_light; // See rendering/lightmapping/probes/include_direct_light.
-	uint pad_portal1;
+	float texel_max_back_face_ratio; // See rendering/lightmapping/texels/max_back_face_ratio.
 	uint pad_portal2;
 }
 bake_params;

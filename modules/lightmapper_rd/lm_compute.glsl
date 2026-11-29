@@ -1322,8 +1322,37 @@ void main() {
 
 	position_alpha.xyz = vertex_pos;
 
+	// Whether the texel's sample point is inside geometry: most rays from it over its hemisphere
+	// first hit back faces (e.g. the part of a wall's face inside a ceiling slab that runs into
+	// it). Its light would come through those back faces (which rays pass), from outside; the
+	// lightmapper leaves such texels out, to be filled from their neighbors. A ray reaching a
+	// portal opening first counts as open space.
+	float inside = 0.0;
+	if (bake_params.texel_max_back_face_ratio < 1.0) {
+		const uint INSIDE_RAYS = 32;
+		uint back_face_hits = 0;
+		uint noise = random_seed(ivec3(atlas_pos, params.atlas_slice));
+		vec3 from = vertex_pos + face_normal * bake_params.bias;
+		for (uint i = 0; i < INSIDE_RAYS; i++) {
+			vec3 ray_dir = generate_ray_dir_from_normal(face_normal, noise);
+			vec3 ray_to = from + ray_dir * length(bake_params.world_size);
+			float portal_t;
+			if (find_portal_crossing(from, ray_to, portal_t) >= 0) {
+				ray_to = mix(from, ray_to, portal_t);
+			}
+			float d;
+			vec3 norm;
+			if (trace_ray_closest_hit_distance(from + ray_dir * bake_params.bias, ray_to, d, norm) == RAY_BACK) {
+				back_face_hits++;
+			}
+		}
+		if (float(back_face_hits) > bake_params.texel_max_back_face_ratio * float(INSIDE_RAYS)) {
+			inside = 1.0;
+		}
+	}
+
 	imageStore(position, ivec3(atlas_pos, params.atlas_slice), position_alpha);
-	imageStore(unocclude, ivec3(atlas_pos, params.atlas_slice), vec4(unocclude_mask, 0, 0, 0));
+	imageStore(unocclude, ivec3(atlas_pos, params.atlas_slice), vec4(unocclude_mask, inside, 0, 0));
 
 #endif
 

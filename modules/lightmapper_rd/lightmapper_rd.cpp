@@ -2045,7 +2045,8 @@ LightmapperRD::BakeError LightmapperRD::bake(BakeQuality p_quality, bool p_use_d
 		emission_array_tex = rd->texture_create(tf, RD::TextureView(), emission_data);
 
 		//this will be rastered to
-		tf.usage_bits = RD::TEXTURE_USAGE_SAMPLING_BIT | RD::TEXTURE_USAGE_COLOR_ATTACHMENT_BIT | RD::TEXTURE_USAGE_CAN_COPY_FROM_BIT | RD::TEXTURE_USAGE_STORAGE_BIT;
+		// Can update: texels inside geometry get their normal cleared (see _drop_texels_inside_geometry).
+		tf.usage_bits = RD::TEXTURE_USAGE_SAMPLING_BIT | RD::TEXTURE_USAGE_COLOR_ATTACHMENT_BIT | RD::TEXTURE_USAGE_CAN_COPY_FROM_BIT | RD::TEXTURE_USAGE_STORAGE_BIT | RD::TEXTURE_USAGE_CAN_UPDATE_BIT;
 		normal_tex = rd->texture_create(tf, RD::TextureView());
 		tf.format = RD::DATA_FORMAT_R32G32B32A32_SFLOAT;
 		position_tex = rd->texture_create(tf, RD::TextureView());
@@ -2256,6 +2257,7 @@ LightmapperRD::BakeError LightmapperRD::bake(BakeQuality p_quality, bool p_use_d
 	bake_parameters.supersampling_factor = p_supersampling_factor;
 	bake_parameters.portal_count = portals.size();
 	bake_parameters.probe_direct_light = bool(GLOBAL_GET("rendering/lightmapping/probes/include_direct_light"));
+	bake_parameters.texel_max_back_face_ratio = GLOBAL_GET("rendering/lightmapping/texels/max_back_face_ratio");
 
 	bake_parameters_buffer = rd->uniform_buffer_create(sizeof(BakeParameters));
 	rd->buffer_update(bake_parameters_buffer, 0, sizeof(BakeParameters), &bake_parameters);
@@ -2583,6 +2585,8 @@ LightmapperRD::BakeError LightmapperRD::bake(BakeQuality p_quality, bool p_use_d
 		}
 		rd->compute_list_end(); //done
 	}
+
+	_drop_texels_inside_geometry(rd, normal_tex, unocclude_tex, atlas_size, atlas_slices);
 
 #ifdef DEBUG_TEXTURES
 	for (int i = 0; i < atlas_slices; i++) {
@@ -3427,6 +3431,37 @@ Rect2 LightmapperRD::get_bake_mesh_uv_scale(int p_index) const {
 int LightmapperRD::get_bake_mesh_texture_slice(int p_index) const {
 	ERR_FAIL_INDEX_V(p_index, mesh_instances.size(), Variant());
 	return mesh_instances[p_index].slice;
+}
+
+void LightmapperRD::_drop_texels_inside_geometry(RenderingDevice *p_rd, RID p_normal_tex, RID p_unocclude_tex, const Size2i &p_atlas_size, int p_atlas_slices) {
+	// The unocclude pass flags (in the unocclude texture's second channel) texels whose sample
+	// point is inside geometry. Clearing their normal makes the light passes skip them like unused
+	// texels, so dilation fills them from their neighbors instead of with light from outside.
+	if (float(GLOBAL_GET("rendering/lightmapping/texels/max_back_face_ratio")) >= 1.0) {
+		return;
+	}
+	const int texels = p_atlas_size.width * p_atlas_size.height;
+	int dropped = 0;
+	for (int s = 0; s < p_atlas_slices; s++) {
+		Vector<uint8_t> unocclude = p_rd->texture_get_data(p_unocclude_tex, s);
+		Vector<uint8_t> normals = p_rd->texture_get_data(p_normal_tex, s);
+		const float *flags = reinterpret_cast<const float *>(unocclude.ptr());
+		uint16_t *n = reinterpret_cast<uint16_t *>(normals.ptrw());
+		int dropped_here = 0;
+		for (int t = 0; t < texels; t++) {
+			if (flags[t * 4 + 1] > 0.5) {
+				n[t * 4 + 0] = n[t * 4 + 1] = n[t * 4 + 2] = n[t * 4 + 3] = 0;
+				dropped_here++;
+			}
+		}
+		if (dropped_here > 0) {
+			p_rd->texture_update(p_normal_tex, s, normals);
+			dropped += dropped_here;
+		}
+	}
+	if (dropped > 0) {
+		print_line(vformat("LightmapperRD: left out %d lightmap texels inside geometry (filled from their neighbors).", dropped));
+	}
 }
 
 void LightmapperRD::_discard_probes_inside_geometry() {
