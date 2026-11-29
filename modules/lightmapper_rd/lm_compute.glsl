@@ -1331,6 +1331,25 @@ void main() {
 
 	vec3 position = probe_positions.data[probe_index].xyz;
 
+	// A probe in the hidden space behind a portal entrance, inside its opening's footprint and
+	// seeing the opening, stands for the space beyond the portal: what travels through the opening
+	// there is lit by that space, not by the hidden one. So it's baked where it is through the
+	// portal (its position for interpolation stays), and light blends across the opening as it
+	// would without one. Before the back face count, which then judges the carried position.
+	for (uint i = 0; i < bake_params.portal_count; i++) {
+		Portal portal = portals.data[i];
+		vec3 rel = position - portal.center;
+		float in_front = dot(rel, portal.front);
+		if (in_front >= 0.0 || abs(dot(rel, portal.right)) > portal.half_width || abs(dot(rel, portal.up)) > portal.half_height) {
+			continue;
+		}
+		if (trace_ray_any_hit(position, position - portal.front * in_front) != RAY_MISS) {
+			continue; // Something between it and the opening.
+		}
+		position = (portal.transfer * vec4(position, 1.0)).xyz;
+		break;
+	}
+
 	vec4 probe_sh_accum[9] = vec4[](
 			vec4(0.0),
 			vec4(0.0),
